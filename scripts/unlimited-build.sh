@@ -23,7 +23,7 @@ read -rs "KEYSTORE_PASSWORD?Keystore password: "; echo
 ALIASES=$($JAVA_HOME/bin/keytool -list -keystore $KEYSTORE -storepass "$KEYSTORE_PASSWORD" 2>/dev/null \
     | awk -F, '/PrivateKeyEntry/ {print $1}') || true
 [[ -n $ALIASES ]] || { echo "Wrong keystore password, or no key in $KEYSTORE"; exit 1; }
-KEYSTORE_ENTRY_ALIAS=${${(f)ALIASES}[1]}
+KEYSTORE_ENTRY_ALIAS=${ALIASES%%$'\n'*}  # the first key's name
 echo "Key: $KEYSTORE_ENTRY_ALIAS"
 read -rs "KEYSTORE_ENTRY_PASSWORD?Key password (Enter if the same as the keystore's): "; echo
 KEYSTORE_ENTRY_PASSWORD=${KEYSTORE_ENTRY_PASSWORD:-$KEYSTORE_PASSWORD}
