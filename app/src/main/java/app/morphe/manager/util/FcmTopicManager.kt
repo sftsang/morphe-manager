@@ -76,8 +76,10 @@ fun syncFcmTopics(
 
     // Stable topics: always subscribed when notifications are enabled
     // Dev topics: only when user has explicitly enabled prereleases
-    messaging.syncTopic(FcmTopics.MANAGER_STABLE, subscribe = true)
-    messaging.syncTopic(FcmTopics.MANAGER_DEV,    subscribe = useManagerPrereleases)
+    // Morphe's manager topics announce official builds, which cannot install over Morphe
+    // Unlimited; its own updates are found by UpdateCheckWorker instead
+    messaging.syncTopic(FcmTopics.MANAGER_STABLE, subscribe = false)
+    messaging.syncTopic(FcmTopics.MANAGER_DEV,    subscribe = false)
     messaging.syncTopic(FcmTopics.PATCHES_STABLE, subscribe = true)
     messaging.syncTopic(FcmTopics.PATCHES_DEV,    subscribe = usePatchesPrereleases)
 }

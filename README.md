@@ -58,6 +58,17 @@ few steps as possible.
   **Original**, wherever the patch offers that choice (currently Custom branding for YouTube and
   YouTube Music). An icon you pick yourself still wins.
 
+### Updates
+- **Updates come from this fork.** Morphe Unlimited checks this repository's releases, not
+  Morphe's, so *Update* installs a Morphe Unlimited build signed with the fork's key. It follows
+  stable releases only, and Morphe's own update push notifications are switched off.
+- **A daily check on every device.** Morphe Unlimited looks for its own updates in the background,
+  also on phones with Google Play services, and notifies you when one is ready.
+- **Built automatically.** The *Update Morphe Unlimited* workflow checks once a day for a new stable
+  Morphe release, merges it into `morphe-unlimited-changes`, runs the tests and publishes a signed
+  release here. It opens an issue when the update is ready, or when the merge needs fixing by hand.
+  Morphe's own workflows are switched off in this fork.
+
 ### Caveats
 - The in-app download depends on APKMirror's page layout and may need updating if it changes.
 - It skips APKMirror's ads entirely.
@@ -66,14 +77,18 @@ few steps as possible.
   Morphe Manager without uninstalling those first.
 
 ### Building
-Builds need JDK 17 and JDK 25 toolchains, the Android SDK (platform 37), and a GitHub token with the
-`read:packages` scope for Morphe's package registry, for example:
+Builds need JDK 17, 21 and 25, the Android SDK (platform 37.1), and a GitHub token with the
+`read:packages` scope for Morphe's package registry.
 
-```bash
-GITHUB_ACTOR=<your-github-user> GITHUB_TOKEN=$(gh auth token) ./gradlew :app:assembleDebug
-```
-
-The debug build installs as `app.morphe.manager.debug`, next to the official app.
+- **Signed build, installed over adb:** `scripts/unlimited-build.sh` asks for the passwords of
+  `app/keystore.jks`, builds the release APK, checks it is signed with the Morphe Unlimited key and
+  installs it on the connected device.
+- **Workflow secrets:** `scripts/unlimited-build.sh --set-secrets` also stores the key and its
+  passwords as the `KEYSTORE_*` Actions secrets, and optionally `PUSH_TOKEN`: a fine-grained token
+  for this repository with Contents and Workflows write, which the workflow needs to push Morphe's
+  commits when they change Morphe's workflow files.
+- **Debug build:** `GITHUB_ACTOR=<your-github-user> GITHUB_TOKEN=$(gh auth token) ./gradlew :app:assembleDebug`
+  installs as `app.morphe.manager.debug`, next to the official app.
 
 ---
 

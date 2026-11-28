@@ -57,21 +57,7 @@ fun UpdatesItems(
         )
     }
 
-    // Use manager prereleases toggle
-    SettingsSwitchItem(
-        checked = useManagerPrereleases,
-        onToggle = {
-            if (useManagerPrereleases) {
-                applyManagerPrereleases()
-            } else {
-                // Explain what pre-release means, and that patches are separate, before flipping it on
-                showPrereleaseWarning.value = true
-            }
-        },
-        icon = MaterialSymbols.Rounded.Science,
-        title = stringResource(R.string.settings_advanced_updates_manager_prereleases),
-        subtitle = stringResource(R.string.settings_advanced_updates_manager_prereleases_description)
-    )
+    // Morphe Unlimited follows its fork's stable releases only, so it offers no pre-release toggle
 
     DialogHost(visible = showAutoUpdates.value) {
         AutoUpdatesDialog(

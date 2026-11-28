@@ -142,7 +142,7 @@ class SettingsViewModel(
                 useManagerPrereleases = useManagerPrereleases,
                 usePatchesPrereleases = patchesPrereleaseIds.contains(DEFAULT_SOURCE_UID.toString())
             )
-            if (newValue && !hasGms) UpdateCheckWorker.schedule(appContext, updateCheckInterval)
+            if (newValue) UpdateCheckWorker.schedule(appContext, updateCheckInterval)
             else UpdateCheckWorker.cancel(appContext)
         }
     }
@@ -163,7 +163,7 @@ class SettingsViewModel(
                 useManagerPrereleases = useManagerPrereleases,
                 usePatchesPrereleases = patchesPrereleaseIds.contains(DEFAULT_SOURCE_UID.toString())
             )
-            if (!hasGms) UpdateCheckWorker.schedule(appContext, updateCheckInterval)
+            UpdateCheckWorker.schedule(appContext, updateCheckInterval)
         } else {
             prefs.backgroundUpdateNotifications.update(false)
         }
@@ -177,7 +177,7 @@ class SettingsViewModel(
     /** Persists the selected update check interval and reschedules the worker on non-GMS devices. */
     fun selectUpdateInterval(interval: ScheduleInterval) = viewModelScope.launch {
         prefs.updateCheckInterval.update(interval)
-        if (!hasGms) UpdateCheckWorker.schedule(appContext, interval)
+        UpdateCheckWorker.schedule(appContext, interval)
     }
 
     fun setAutoUpdates(mode: AutoUpdates) = viewModelScope.launch {

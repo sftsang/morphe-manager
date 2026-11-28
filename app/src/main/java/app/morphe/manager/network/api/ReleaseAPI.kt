@@ -157,6 +157,7 @@ class ReleaseAPI(
 
     // Lazy so URL parsing doesn't happen on construction, only when first needed
     private val managerConfig: RepoConfig by lazy { parseRepoUrl(MANAGER_REPO_URL) }
+    private val unlimitedConfig: RepoConfig by lazy { parseRepoUrl(UNLIMITED_REPO_URL) }
     private val patchesConfig: RepoConfig by lazy { parseRepoUrl(SOURCE_REPO_URL) }
 
     /**
@@ -451,20 +452,10 @@ class ReleaseAPI(
      * already announced but still uploading is treated as if it did not exist yet.
      */
     suspend fun checkAppUpdate(): AppUpdateCheck {
-        val usePrereleases = prefs.useManagerPrereleases.get()
-        val branch = if (usePrereleases) BRANCH_DEV else BRANCH_STABLE
-
-        val candidate = if (USE_MANAGER_DIRECT_JSON) {
-            getManagerFromJson(branch).fallbackTo {
-                Log.w(LOG_TAG, "Manager JSON unavailable, falling back to Morphe API")
-                getManagerFromApi(branch)
-            }.fallbackTo {
-                Log.w(LOG_TAG, "Manager JSON unavailable through Morphe API, falling back to GitHub API")
-                getManagerFromGitHub()
-            }
-        } else {
-            getManagerFromGitHub()
-        }.getOrNull() ?: return AppUpdateCheck.Failed
+        // Morphe Unlimited follows the stable releases of its own fork, signed with its own key
+        val usePrereleases = false
+        val candidate = fetchReleaseAsset(unlimitedConfig, includePrerelease = false, ::isManagerAsset)
+            .getOrNull() ?: return AppUpdateCheck.Failed
 
         // Return only if the remote version is strictly newer than what's installed. The stable
         // channel offers stable builds alone: merging dev into main carries the dev release file

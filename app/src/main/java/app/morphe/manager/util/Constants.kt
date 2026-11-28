@@ -40,6 +40,12 @@ const val MORPHE_GITHUB_URL = "https://$GITHUB_HOST/$MORPHE_GITHUB_ORG"
 const val MANAGER_REPO_URL = "$MORPHE_GITHUB_URL/morphe-manager"
 const val SOURCE_REPO_URL = "$MORPHE_GITHUB_URL/morphe-patches"
 
+/**
+ * Morphe Unlimited updates itself from the releases of this fork, which are signed with the
+ * fork's own key, instead of from Morphe's, which could not install over it.
+ */
+const val UNLIMITED_REPO_URL = "https://$GITHUB_HOST/sftsang/morphe-manager"
+
 const val SOURCE_NAME = "Morphe Patches"
 
 /** Key the releases of [SOURCE_REPO_URL] are signed with, see PatchBundleSignature. */

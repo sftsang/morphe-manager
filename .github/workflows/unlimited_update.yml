@@ -1,0 +1,152 @@
+name: Update Morphe Unlimited
+
+# Once a day, checks for a new stable Morphe release. When there is one, merges it into
+# morphe-unlimited-changes, runs the tests, builds Morphe Unlimited signed with the fork's key and
+# publishes it as a release of this repository, which the app offers as an update. Opens an issue
+# either way: that the update is ready, or that the merge needs fixing by hand.
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Morphe release to build, such as v2.8.0 (empty for the latest stable)"
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+  packages: read
+
+concurrency:
+  group: unlimited-update
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: MorpheApp/morphe-manager
+  BRANCH: morphe-unlimited-changes
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the Morphe release
+        id: find
+        run: |
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag=$(gh release view -R "$UPSTREAM" --json tagName -q .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Morphe Unlimited $tag is already released"
+            echo "todo=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Morphe $tag is not built yet"
+            echo "todo=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.find.outputs.todo == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          # Morphe's commits change its workflow files, which the built-in token may not push
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
+
+      - name: Merge the Morphe release
+        if: steps.find.outputs.todo == 'true'
+        id: merge
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$TAG:refs/tags/upstream-$TAG"
+          if git merge-base --is-ancestor "upstream-$TAG" HEAD; then
+            echo "Already merged"
+            exit 0
+          fi
+          git merge --no-ff --no-commit "upstream-$TAG" || true
+          # Morphe's workflows stay as this fork has them (switched off), so the bot can push
+          git rm -r -q --cached --ignore-unmatch .github/workflows
+          git checkout HEAD -- .github/workflows
+          git clean -fdq .github/workflows
+          conflicts=$(git diff --name-only --diff-filter=U)
+          if [ -n "$conflicts" ]; then
+            git merge --abort
+            {
+              echo "conflicts<<EOF"
+              echo "$conflicts"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -q -m "Merge Morphe $TAG into $BRANCH"
+
+      - name: Report merge conflicts
+        if: steps.merge.outputs.conflicts != ''
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          title="Morphe $TAG needs a manual merge"
+          if [ -z "$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number -q '.[].number')" ]; then
+            body=$(printf 'Merging Morphe %s into `%s` conflicts in:\n\n%s\n\nMerge it by hand (or ask Claude to), push the branch, then run this workflow again.' \
+              "$TAG" "$BRANCH" "$(echo "$CONFLICTS" | sed 's/^/- `/; s/$/`/')")
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+          exit 1
+
+      - name: Setup Java
+        if: steps.find.outputs.todo == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # 17 and 25 build the embedded JVMs; the last one listed, 21, runs Gradle
+          java-version: |
+            17
+            25
+            21
+
+      - name: Test
+        if: steps.find.outputs.todo == 'true'
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Build
+        if: steps.find.outputs.todo == 'true'
+        env:
+          VERSION: ${{ steps.find.outputs.version }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ENTRY_ALIAS: ${{ secrets.KEYSTORE_ENTRY_ALIAS }}
+          KEYSTORE_ENTRY_PASSWORD: ${{ secrets.KEYSTORE_ENTRY_PASSWORD }}
+        run: |
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > app/keystore.jks
+          test -s app/keystore.jks || { echo "The KEYSTORE_B64 secret is missing"; exit 1; }
+          ./gradlew :app:assembleRelease --console=plain
+          rm app/keystore.jks
+          apk=$(ls app/build/outputs/apk/release/*-release.apk | head -1)
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$apksigner" verify --print-certs "$apk" | grep -q "CN=Morphe Unlimited" \
+            || { echo "The APK is not signed with the Morphe Unlimited key"; exit 1; }
+          mv "$apk" "morphe-unlimited-$VERSION.apk"
+
+      - name: Publish
+        if: steps.find.outputs.todo == 'true'
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+          VERSION: ${{ steps.find.outputs.version }}
+        run: |
+          git push origin "HEAD:$BRANCH"
+          notes=$(printf 'Morphe Unlimited, based on [Morphe %s](https://github.com/%s/releases/tag/%s).\n\nUpdate from the app, or install `morphe-unlimited-%s.apk` over Morphe Unlimited.' \
+            "$TAG" "$UPSTREAM" "$TAG" "$VERSION")
+          gh release create "$TAG" "morphe-unlimited-$VERSION.apk" -R "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse HEAD)" --title "Morphe Unlimited $VERSION" --notes "$notes"
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Morphe Unlimited $VERSION is ready" \
+            --body "Morphe Unlimited is updated to Morphe $TAG: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG. Open Morphe Unlimited to install it, then close this issue."

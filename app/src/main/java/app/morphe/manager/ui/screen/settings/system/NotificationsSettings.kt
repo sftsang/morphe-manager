@@ -180,13 +180,11 @@ fun NotificationsSettings(settingsViewModel: SettingsViewModel = koinViewModel()
 
                 FoldingVisibility(visible = backgroundUpdateNotifications) {
                     Column {
-                        // FCM pushes updates as they land, so the polling interval only matters without GMS
-                        if (!settingsViewModel.hasGms) {
-                            UpdateIntervalSetting(
-                                selected = updateCheckInterval,
-                                onSelect = settingsViewModel::selectUpdateInterval
-                            )
-                        }
+                        // Morphe Unlimited polls for its own updates on every device, so the interval always applies
+                        UpdateIntervalSetting(
+                            selected = updateCheckInterval,
+                            onSelect = settingsViewModel::selectUpdateInterval
+                        )
 
                         // Manager and patch updates have channels of their own, tuned where Android keeps them
                         SettingsItem(
