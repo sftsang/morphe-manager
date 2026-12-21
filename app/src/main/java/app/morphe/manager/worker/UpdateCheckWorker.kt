@@ -12,11 +12,10 @@ import app.morphe.manager.BuildConfig
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.ManagerUpdateRepository
 import app.morphe.manager.domain.repository.PatchBundleRepository
+import app.morphe.manager.notification.UpdateNotificationDelivery
 import app.morphe.manager.notification.UpdateNotifications
 import app.morphe.manager.util.LOG_TAG
-import app.morphe.manager.util.hasGooglePlayServices
 import app.morphe.manager.util.normalizeVersion
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -34,7 +33,8 @@ class UpdateCheckWorker(
     private val prefs: PreferencesManager,
     private val managerUpdateRepository: ManagerUpdateRepository,
     private val patchBundleRepository: PatchBundleRepository,
-    private val notificationManager: UpdateNotifications
+    private val notificationManager: UpdateNotifications,
+    private val updateDelivery: UpdateNotificationDelivery
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         // Skip if background update notifications are disabled by user
@@ -49,7 +49,7 @@ class UpdateCheckWorker(
             checkForManagerUpdate()
             // With Google Play services, patch updates arrive by push already; this worker runs
             // there only for Morphe Unlimited's own updates, which Morphe's push never announces
-            if (!applicationContext.hasGooglePlayServices()) checkForBundleUpdate()
+            if (!updateDelivery.hasGms) checkForBundleUpdate()
             Log.d(LOG_TAG, "UpdateCheckWorker: background update check completed")
             Result.success()
         } catch (e: Exception) {
@@ -80,9 +80,6 @@ class UpdateCheckWorker(
      * local vs. remote versions without applying the update.
      */
     private suspend fun checkForBundleUpdate() {
-        val sources = patchBundleRepository.sources.first()
-        if (sources.isEmpty()) return
-
         val update = patchBundleRepository.checkForBundleUpdatesQuiet()
 
         if (update != null) {

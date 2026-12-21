@@ -16,11 +16,9 @@ import app.morphe.manager.data.room.apps.installed.trackingKey
 import app.morphe.manager.domain.apk.ApkSignatureCheck
 import app.morphe.manager.domain.apk.LocalApkSources
 import app.morphe.manager.domain.apk.apkSignatureCheck
+import app.morphe.manager.domain.bundles.AppPatchUpdateChecker
 import app.morphe.manager.domain.bundles.AppVersionCatalog
 import app.morphe.manager.domain.bundles.BundledAppTarget
-import app.morphe.manager.domain.bundles.forBuild
-import app.morphe.manager.domain.bundles.supportedFor
-import app.morphe.manager.domain.bundles.versionStatus
 import app.morphe.manager.domain.installer.InstallerManager
 import app.morphe.manager.domain.installer.RootInstaller
 import app.morphe.manager.domain.manager.HomeAppButtonPreferences
@@ -35,6 +33,7 @@ import app.morphe.manager.patcher.patch.ApkArchitectureResolver
 import app.morphe.manager.patcher.patch.ApkFormFactorResolver
 import app.morphe.manager.patcher.patch.PatchBundleInfo
 import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.contributingAt
+import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.patchesByName
 import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.toPatchSelection
 import app.morphe.manager.patcher.patch.VersionSupport
 import app.morphe.manager.patcher.patch.installerTypeFor
@@ -46,7 +45,7 @@ import app.morphe.manager.util.Options
 import app.morphe.manager.util.PM
 import app.morphe.manager.util.PatchSelection
 import app.morphe.manager.util.PatchSelectionUtils.applyAvailability
-import app.morphe.manager.util.bundleVersions
+import app.morphe.manager.util.UNSPECIFIED_VERSION
 import app.morphe.manager.util.validateOptionPaths
 import app.morphe.manager.util.withoutFailingPaths
 import app.morphe.patcher.patch.ApkArchitecture
@@ -59,9 +58,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val TAG = "Morphe BatchPlanResolver"
-
-/** Stands in for the version of an APK that does not declare one, which is still patchable. */
-private const val UNSPECIFIED_VERSION = "unspecified"
 
 /**
  * The installs on the device a run for [targetId] rebuilds. A build that was only saved says nothing
@@ -109,12 +105,14 @@ class BatchPlanResolver(
     private val localApkSources: LocalApkSources,
     private val installerManager: InstallerManager,
     private val rootInstaller: RootInstaller,
-    private val pm: PM
+    private val pm: PM,
+    private val appPatchUpdates: AppPatchUpdateChecker
 ) {
     /** Resolves every package in parallel and returns the items in the requested order. */
     suspend fun resolve(targets: List<BatchTarget>): List<BatchPatchItem> = coroutineScope {
-        // Read once for the whole plan rather than once per app
-        val compatible = versionCatalog.compatibleVersions.first()
+        // Read once for the whole plan rather than once per app. A plan asked for on a cold start
+        // waits for the sources here, or every app would come out with no patches
+        val compatible = versionCatalog.loadedCompatibleVersions()
         targets
             .map { target ->
                 async {
@@ -209,42 +207,50 @@ class BatchPlanResolver(
             source = source,
             useMount = mount,
             compatibleVersions = compatibleVersions
-                ?: versionCatalog.compatibleVersions.first()[packageName].orEmpty(),
-            forceIncompatible = allowIncompatible,
+                ?: versionCatalog.loadedCompatibleVersions()[packageName].orEmpty(),
+            allowIncompatible = allowIncompatible,
             chosenBundleUid = chosenBundleUid
         )
     }
 
     /**
-     * Installs whose patches have moved on since they were last built: any bundle an install was
-     * patched with now reports a different version than the one recorded at patch time.
+     * Installs whose patches have moved on since they were last built, as [AppPatchUpdateChecker]
+     * judges it, so the list holds the apps the home screen marks and none the user turned down.
      *
      * Every install is answered for separately, so an app kept in several cloned copies has each
      * of them rebuilt rather than only whichever copy the app's package name resolves to.
      *
-     * Shared by the automatic schedule and the launcher shortcut, both of which need the same
+     * Shared by the launcher shortcut and requests from other apps, both of which need the same
      * answer to the question "what is worth re-patching right now".
+     *
+     * @param packageNames The installed package names to look at, null for every install.
      */
-    suspend fun findOutdatedTargets(): List<BatchTarget> = withContext(Dispatchers.IO) {
+    suspend fun findOutdatedTargets(
+        packageNames: Collection<String>? = null
+    ): List<BatchTarget> = withContext(Dispatchers.IO) {
         // Scoped to the sources planning will actually use. A disabled or blocked source moving
         // on is not a reason to re-patch, and the plan would only report No patches anyway
-        val currentVersions = patchBundleRepository.enabledBundlesInfoFlow.first()
-            .mapValues { (_, info) -> info.version }
-        if (currentVersions.isEmpty()) return@withContext emptyList()
+        val enabledUids = patchBundleRepository.awaitSnapshot().enabledInfo.keys
+        if (enabledUids.isEmpty()) return@withContext emptyList()
 
-        installedAppRepository.getAll().first()
+        val installedApps = installedAppRepository.getAll().first()
+            .filter { packageNames == null || it.currentPackageName in packageNames }
+        val updates = appPatchUpdates.offered(installedApps)
+        installedApps
             .filter { installed ->
-                installed.bundleVersions.any { (uid, storedVersion) ->
-                    val currentVersion = currentVersions[uid] ?: return@any false
-                    storedVersion != null && storedVersion != currentVersion
-                }
+                updates[installed.currentPackageName].orEmpty().any { it.bundleUid in enabledUids }
             }
-            .map { installed ->
-                BatchTarget(
-                    packageName = installed.originalPackageName,
-                    repatchedPackageName = installed.trackingKey
-                )
-            }
+            .map { it.batchTarget() }
+    }
+
+    /**
+     * Targets for package names another app asked to patch. The caller sees the patched name
+     * installed, so a tracked install is traced back to its app and anything else is taken as is.
+     */
+    suspend fun targetsFor(packageNames: List<String>): List<BatchTarget> = withContext(Dispatchers.IO) {
+        packageNames
+            .map { name -> installedAppRepository.get(name)?.batchTarget() ?: BatchTarget(name) }
+            .distinctBy { it.id }
     }
 
     /**
@@ -312,7 +318,7 @@ class BatchPlanResolver(
         source: BatchApkSource,
         useMount: Boolean,
         compatibleVersions: List<BundledAppTarget>,
-        forceIncompatible: Boolean,
+        allowIncompatible: Boolean,
         chosenBundleUid: Int?
     ): BatchPatchItem {
         val packageName = target.packageName
@@ -326,8 +332,7 @@ class BatchPlanResolver(
         // catalog, so the badge cannot disagree with the warning the single-app flow shows
         val support = VersionSupport(bundles)
 
-        // Forced per app from the preflight screen, or globally by the compatibility setting
-        val allowIncompatible = forceIncompatible || prefs.disablePatchVersionCompatCheck.get()
+        // An unsupported version goes ahead only where the preflight screen forced it for the app
         val versionMismatch = support.isMismatch && !allowIncompatible
 
         /**
@@ -393,15 +398,10 @@ class BatchPlanResolver(
             selectedByHand = selection.selectedByHand,
             bundles = contributing.map { it.toRef() },
             experimentalVersion = support.isExperimental,
-            // An unsupported version already has a warning of its own, which tells the same story
-            newerVersion = if (versionMismatch) null else versionStatus(
-                installedVersion = source.version.takeUnless { it == UNSPECIFIED_VERSION },
-                // Measured against the build the bundles were narrowed to, if they were
-                supported = compatibleVersions
-                    .forBuild(contributing.firstNotNullOfOrNull { it.formFactor })
-                    .supportedFor(contributing.mapTo(HashSet()) { it.uid }),
-                ignoredVersion = homeAppButtonPrefs.ignoredVersions.value[packageName]
-            )?.takeIf { it.isBehind }?.supportedVersion,
+            versionTargets = compatibleVersions.takeUnless { versionMismatch || source.version == UNSPECIFIED_VERSION }
+                .orEmpty(),
+            apkBuild = contributing.firstNotNullOfOrNull { it.formFactor },
+            ignoredVersion = homeAppButtonPrefs.ignoredVersions.value[packageName],
             unreadableOptionPaths = unreadablePaths,
             state = if (versionMismatch) BatchItemState.VERSION_MISMATCH else BatchItemState.READY,
             useMount = useMount
@@ -456,7 +456,7 @@ class BatchPlanResolver(
         apkArchitecture: ApkArchitecture
     ): ResolvedSelection {
         val installerType = installerTypeFor(useMount)
-        val patchesByName = bundles.associate { it.uid to it.patches.associateBy { patch -> patch.name } }
+        val patchesByName = bundles.patchesByName()
         val defaults = bundles
             .toPatchSelection(allowIncompatible) { _, patch ->
                 patch.defaultSelected(installerType, apkArchitecture)
@@ -573,9 +573,9 @@ class BatchPlanResolver(
         )
     }
 
-    private fun AttachedApk.signatureCheckFor(packageName: String) = apkSignatureCheck(
+    private suspend fun AttachedApk.signatureCheckFor(packageName: String) = apkSignatureCheck(
         sdkInt = Build.VERSION.SDK_INT,
-        declared = patchBundleRepository.appMetadata.value[packageName]?.signatures
+        declared = patchBundleRepository.awaitSnapshot().appMetadata[packageName]?.signatures
     ) { signatureHashes }
 
     /**

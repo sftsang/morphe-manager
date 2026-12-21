@@ -568,12 +568,16 @@ fun DialogHostScope.InvalidSignatureDialog(
 }
 
 /**
- * Warning dialog shown when the user selects a split APK archive (.apks / .apkm / .xapk)
- * for an app that requires a full APK.
+ * Warning about the picked APK file itself, such as a split archive for an app that requires a
+ * full APK, or native code the device cannot run. Offers to patch it anyway or pick another one.
+ *
+ * @param message HTML text of the warning.
  */
 @Composable
-fun DialogHostScope.SplitApkWarningDialog(
+fun DialogHostScope.ApkFileWarningDialog(
     packageName: String,
+    title: String,
+    message: String,
     onProceed: () -> Unit,
     onPickAnother: () -> Unit,
     onDismiss: () -> Unit
@@ -581,10 +585,8 @@ fun DialogHostScope.SplitApkWarningDialog(
     AppDialog(
         onDismissRequest = onDismiss,
         accentColor = rememberAppColor(packageName),
-        title = stringResource(R.string.home_split_apk_warning_title),
-        description = htmlAnnotatedString(
-            stringResource(R.string.home_split_apk_warning_message)
-        ),
+        title = title,
+        description = htmlAnnotatedString(message),
         footer = {
             AppDialogButtonRow(
                 primaryText = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
@@ -608,21 +610,16 @@ fun DialogHostScope.ExperimentalVersionWarningDialog(
     onDismiss: () -> Unit,
     onProceed: () -> Unit
 ) {
-    AppDialog(
-        onDismissRequest = onDismiss,
-        accentColor = rememberAppColor(packageName),
+    ConfirmDialog(
         title = stringResource(R.string.morphe_experimental_app_version_dialog_title),
-        description = htmlAnnotatedString(
+        message = htmlAnnotatedString(
             stringResource(R.string.morphe_experimental_app_version_dialog_message, appName)
         ),
-        footer = {
-            AppDialogButtonRow(
-                primaryText = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
-                onPrimaryClick = onProceed,
-                secondaryText = stringResource(android.R.string.cancel),
-                onSecondaryClick = onDismiss
-            )
-        }
+        primaryText = stringResource(R.string.home_dialog_unsupported_version_dialog_proceed),
+        onConfirm = onProceed,
+        onDismiss = onDismiss,
+        isPrimaryDestructive = false,
+        accentColor = rememberAppColor(packageName)
     )
 }
 

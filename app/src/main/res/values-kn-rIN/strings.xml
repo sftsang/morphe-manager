@@ -14,15 +14,21 @@
     <string name="form_factor_mobile">ಫೋನ್</string>
     <string name="form_factor_automotive">ಆಟೋಮೋಟಿವ್</string>
     <string name="home_no_patches_available">ಯಾವುದೇ ಪ್ಯಾಚ್‌ಗಳು ಲಭ್ಯವಿಲ್ಲ</string>
+    <string name="home_no_patches_for_build">ಈ ಅನ್ವಯದ %s ನಿರ್ಮಾಣಕ್ಕೆ ಯಾವುದೇ ತಿದ್ದುಪಡಿಗಳಿಲ್ಲ</string>
+    <string name="home_no_patches_for_phone_build">ಈ ಅನ್ವಯದ ದೂರವಾಣಿ ನಿರ್ಮಾಣಕ್ಕೆ ಯಾವುದೇ ತಿದ್ದುಪಡಿಗಳಿಲ್ಲ</string>
     <string name="home_app_hide_title">ಈ ಅಪ್ಲಿಕೇಶನ್ ಮರೆಮಾಡಬೇಕೇ?</string>
     <string name="home_more_apps_title">ಹೆಚ್ಚಿನ ಅಪ್ಲಿಕೇಶನ್‌ಗಳು</string>
+    <string name="home_more_apps_hide_title">ಈ ಫಲಕವನ್ನು ಮರೆಮಾಡುವುದೇ?</string>
     <!-- "%1$s" is where the setting is, such as "Settings > Appearance > Home screen", built from the names on those screens. -->
+    <string name="home_more_apps_hide_message">ನೀವು ಇದನ್ನು ಯಾವಾಗ ಬೇಕಾದರೂ %1$s ನಲ್ಲಿ ಮರಳಿ ತರಬಹುದು</string>
+    <string name="home_app_hide_message">ಈ ಅನ್ವಯವನ್ನು ಮುಖಪರದೆಯಿಂದ ಮರೆಮಾಡಲಾಗುತ್ತದೆ. ನೀವು ನಂತರ ಪಟ್ಟಿಯ ಕೆಳಭಾಗದಲ್ಲಿರುವ ಗುಂಡಿಯನ್ನು ಬಳಸಿ, ಮರೆಮಾಡಿದ ಅನ್ವಯಗಳಿಂದ ಇದನ್ನು ಮರುಸ್ಥಾಪಿಸಬಹುದು</string>
     <!-- Shown under the app a link was opened for -->
     <!-- Shown when the link was opened for the universal patches of a source, which no app is added with -->
     <!-- Asked when the link names an app of a source that is already added -->
     <!-- Asked when a .mpp file opened from a file manager is another version of a local source, %s being its name -->
     <!-- Home Screen - Update Notifications -->
     <!-- Orders every sortable list offers -->
+    <!-- Heads the apps a search finds that the user left out of the sources having patches for them -->
     <!-- %s is the name of the category -->
     <!-- %s is the name of the category the apps fall back to -->
     <!-- Home Screen - Home Greetings -->
@@ -136,11 +142,13 @@
     <!-- How far Morphe keeps itself and its patch sources up to date when it opens. A pull to refresh always checks -->
     <!-- Notification content -->
     <!-- Settings - Advanced Tab - Expert settings Section -->
-    <!-- Settings - Advanced Tab - GitHub PAT Settings -->
-    <!-- "%s" is the GitHub scope name, keep it as is -->
-    <!-- "%s" is the GitHub account name -->
-    <!-- "PAT" is a GitHub Personal Access Token, keep it in English because GitHub has no localized UI -->
-    <!-- "PAT" is a GitHub Personal Access Token, keep it in English because GitHub has no localized UI -->
+    <!-- Settings - Advanced Tab - Access Token Settings -->
+    <!-- "%s" is the name of the code host, GitHub or GitLab -->
+    <!-- "%1$s" is the name of the code host, "%2$s" is its scope name, keep it as is -->
+    <!-- "%s" is the name of the code host, GitHub or GitLab -->
+    <!-- "%1$s" is the name of the code host, "%2$s" is the account name -->
+    <!-- "%s" is the name of the code host, GitHub or GitLab -->
+    <!-- "%s" is the name of the code host, GitHub or GitLab -->
     <!-- Settings - Advanced Tab - Patch Options Section -->
     <!-- Settings - Advanced Tab - Patch Options Section: Custom Branding -->
     <!-- Settings - Advanced Tab - Patch Options Section: Custom Header -->
@@ -162,6 +170,8 @@
     <!-- Settings - System Tab - About Section -->
     <!-- Names which part of Morphe the About dialog is about, under the name "Morphe". The patched apps say "Patches" in the same place -->
     <!-- Periods the contributors are listed for, picked from a menu in the header -->
+    <!-- Card that opens when a contributor is tapped, with what they committed in the period picked. Row at its foot that opens their page -->
+    <!-- Read out by screen readers for the number of commits on the card, which opens a search of those commits on GitHub -->
     <!-- People who donate to Morphe -->
     <!-- Row under a list of people, leading to the rest of them. %s is how many more there are -->
     <!-- Easter egg offered after seven taps on the version in the About dialog -->

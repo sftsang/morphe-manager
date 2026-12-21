@@ -16,14 +16,10 @@ import app.morphe.manager.ui.screen.settings.SettingsSubpage
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.viewmodel.ApkDownloadHelperApp
 import app.morphe.manager.ui.viewmodel.SettingsViewModel
-import app.morphe.manager.util.PM
 import app.morphe.manager.util.withVersionPrefix
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
 
 /**
  * The APK download helpers installed on the device, as [SettingsViewModel] last found them, looked
@@ -43,31 +39,15 @@ fun rememberApkDownloadHelpers(settingsViewModel: SettingsViewModel): List<ApkDo
  */
 @Composable
 fun ApkDownloadHelpersSettings(
-    settingsViewModel: SettingsViewModel = koinViewModel(),
-    pm: PM = koinInject()
+    settingsViewModel: SettingsViewModel = koinViewModel()
 ) {
     val helpers = rememberApkDownloadHelpers(settingsViewModel)
     var pendingTrust by remember { mutableStateOf<ApkDownloadHelperApp?>(null) }
     val trustedPackages by settingsViewModel.prefs.trustedApkDownloadHelpers.getAsState()
     val openDirectly by settingsViewModel.prefs.openApkDownloadHelperDirectly.getAsState()
     val autoInBatch by settingsViewModel.prefs.autoDownloadApkHelpersInBatch.getAsState()
+    val autoUnverifiable by settingsViewModel.prefs.autoDownloadUnverifiableApkHelpers.getAsState()
     val unknownInstaller = stringResource(R.string.settings_system_apk_download_helper_installed_by_unknown)
-
-    // Version and install source are what tell two helpers apart, so they are worth a PackageManager round trip
-    var details by remember { mutableStateOf(emptyMap<String, HelperDetails>()) }
-    LaunchedEffect(helpers) {
-        details = withContext(Dispatchers.IO) {
-            helpers.associate { helper ->
-                val installer = pm.getInstallerPackageName(helper.packageName)
-                helper.packageName to HelperDetails(
-                    versionName = pm.getPackageInfo(helper.packageName)?.versionName,
-                    installerLabel = installer?.let { pm.getApplicationInfo(it) }
-                        ?.loadLabel(pm.application.packageManager)?.toString()
-                        ?: installer
-                )
-            }
-        }
-    }
 
     DialogHost(target = pendingTrust) { helper ->
         ConfirmDialog(
@@ -92,8 +72,7 @@ fun ApkDownloadHelpersSettings(
         SettingsGroup {
             helpers.forEach { helper ->
                 val trusted = helper.packageName in trustedPackages
-                val info = details[helper.packageName]
-                val installedBy = info?.installerLabel?.let {
+                val installedBy = helper.installerLabel?.let {
                     stringResource(R.string.settings_system_apk_download_helper_installed_by, it)
                 } ?: unknownInstaller
 
@@ -114,9 +93,9 @@ fun ApkDownloadHelpersSettings(
                     title = helper.label,
                     // One fact per line, so a long package name never drags the version into a wrap
                     subtitle = listOfNotNull(
-                        info?.versionName?.withVersionPrefix(),
+                        helper.versionName?.withVersionPrefix(),
                         helper.packageName,
-                        installedBy.takeIf { info != null }
+                        installedBy
                     ).joinToString("\n")
                 )
             }
@@ -140,14 +119,19 @@ fun ApkDownloadHelpersSettings(
                     title = stringResource(R.string.settings_system_apk_download_helper_auto_batch),
                     subtitle = stringResource(R.string.settings_system_apk_download_helper_auto_batch_description)
                 )
+
+                FoldingVisibility(visible = autoInBatch) {
+                    SettingsSwitchItem(
+                        checked = autoUnverifiable,
+                        onToggle = { settingsViewModel.setAutoDownloadUnverifiableApkHelpers(!autoUnverifiable) },
+                        icon = MaterialSymbols.Rounded.Warning,
+                        title = stringResource(R.string.settings_system_apk_download_helper_auto_unverifiable),
+                        subtitle = stringResource(R.string.settings_system_apk_download_helper_auto_unverifiable_description)
+                    )
+                }
             }
         }
 
         SettingsFooter(text = stringResource(R.string.settings_system_apk_download_helper_dialog_description))
     }
 }
-
-private data class HelperDetails(
-    val versionName: String?,
-    val installerLabel: String?
-)

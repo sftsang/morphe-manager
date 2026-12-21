@@ -17,9 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,9 +67,6 @@ fun RadioSelectionCard(
         animationSpec = tween(Defaults.ANIMATION_DURATION),
         label = "radio_card_border"
     )
-    // The footer eases out with what it last showed rather than going blank as it leaves
-    var shownFooter by remember { mutableStateOf(footerContent) }
-    if (footerContent != null) shownFooter = footerContent
     val footerColor by animateColorAsState(
         targetValue = if (hasWarning) {
             SemanticTone.Warning.container.copy(alpha = 0.7f)
@@ -88,6 +82,8 @@ fun RadioSelectionCard(
         enabled = enabled,
         showBorder = true,
         borderColor = borderColor,
+        // A card leading with its own icon has no other mark of being the one picked
+        borderMarksState = selected && enabled,
         color = fill,
         shape = shape,
         modifier = modifier.semantics {
@@ -114,7 +110,7 @@ fun RadioSelectionCard(
                     }
                     content()
                 }
-                FoldingVisibility(visible = footerContent != null) {
+                FoldingContent(value = footerContent) { footer ->
                     Column {
                         SettingsDivider(fullWidth = true)
                         Box(
@@ -128,7 +124,7 @@ fun RadioSelectionCard(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            shownFooter?.invoke()
+                            footer()
                         }
                     }
                 }

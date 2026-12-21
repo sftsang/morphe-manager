@@ -6,6 +6,7 @@
 package app.morphe.manager.domain.selection
 
 import app.morphe.manager.patcher.patch.PatchBundleInfo
+import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.patchesByName
 import app.morphe.manager.patcher.patch.PatchInfo
 import app.morphe.manager.patcher.patch.PatchLockState
 import app.morphe.manager.util.PatchSelection
@@ -26,7 +27,7 @@ data class PatchTarget(
 
     /** Lock state of [patch], which a REQUIRED patch only reaches while the run is [singleBundle]. */
     fun lockState(patch: PatchInfo, singleBundle: Boolean) =
-        if (ignoresRules) PatchLockState.NONE else patch.lockState(installerType, apkArchitecture, singleBundle)
+        if (ignoresRules) PatchLockState.None else patch.lockState(installerType, apkArchitecture, singleBundle)
 
     /**
      * [selection] under this target's availability rules, which have the final say on what the run
@@ -42,7 +43,7 @@ data class PatchTarget(
             .applyAvailability(
                 installerType,
                 apkArchitecture,
-                bundles.associate { it.uid to it.patches.associateBy { patch -> patch.name } }
+                bundles.patchesByName()
             ) + heldBack
     }
 }

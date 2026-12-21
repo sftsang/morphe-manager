@@ -29,9 +29,14 @@ log_msg() {
   echo "$*" >> "$log"
 }
 
-# The root manager shows the description, so it carries the outcome of this boot.
+# The root manager shows the description, so it carries the outcome of this boot. Most boots end
+# the same way and leave the file alone. A new one is synced before it replaces the file, as a crash
+# after an unsynced rename can leave the file at its length with nothing but zeros in it.
 set_status() {
-  sed -i "s|^description=.*|description=$1|" "$module_dir/module.prop"
+  module_prop="$module_dir/module.prop"
+  grep -qxF "description=$1" "$module_prop" && return
+  sed "s|^description=.*|description=$1|" "$module_prop" > "$module_prop.tmp" &&
+    sync && mv -f "$module_prop.tmp" "$module_prop"
 }
 
 # Logs why the patched APK was not mounted, shows it on the module and stops.
@@ -59,9 +64,14 @@ resolve_apk_from_path() {
 
 # The command is set apart with -- because toybox nsenter would otherwise take mount's
 # and umount's options as its own.
+# Where zygote's /data is a slave of the root one, the root mount already reached it, and a second
+# layer would take two unmounts to lift, which hiding modules do only once.
 mount_in_zygote_namespaces() {
+  mount_source="${base_path#/data}"
   for zpid in $(pidof zygote64) $(pidof zygote); do
-    if nsenter -t "$zpid" -m -- mount -o bind "$base_path" "$stock_path" 2>/dev/null; then
+    if grep -qF " $mount_source $stock_path " "/proc/$zpid/mountinfo"; then
+      log_msg "Mount propagated to zygote namespace: $zpid"
+    elif nsenter -t "$zpid" -m -- mount -o bind "$base_path" "$stock_path" 2>/dev/null; then
       log_msg "Mounted in zygote namespace: $zpid"
     else
       log_msg "Failed to mount in zygote namespace: $zpid"

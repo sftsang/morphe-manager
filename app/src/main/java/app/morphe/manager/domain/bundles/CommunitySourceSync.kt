@@ -71,7 +71,7 @@ class CommunitySourceSync(
         val handled = prefs.communityHandledApps.get()
         val alreadyBrought = ready.info.values
             .filter { it.enabled }
-            .flatMapTo(HashSet()) { it.listedApps() }
+            .flatMapTo(HashSet()) { it.listedApps }
 
         val wanted = installed - handled - alreadyBrought
         if (wanted.isEmpty()) return

@@ -65,7 +65,7 @@ class PreferencesManager(
     /** Whether the hidden Matrix background has been found and taken. */
     val matrixBackgroundUnlocked = booleanPreference("matrix_background_unlocked", false)
 
-    /** Whether a running [SeasonalEvent] dresses up the background and the home greetings. */
+    /** Whether a running [SeasonalEvent] dresses up the background, the home greetings and the wordmark. */
     val seasonalThemes = booleanPreference("seasonal_themes", true)
 
     val pureBlackTheme = booleanPreference("pure_black_theme", false)
@@ -196,6 +196,9 @@ class PreferencesManager(
 
     // Other hidden settings
     val gitHubPat = stringPreference("github_pat", "")
+    val gitLabPat = stringPreference("gitlab_pat", "")
+
+    /** Covers the token of every host, under the key it had while GitHub was the only one. */
     val includeGitHubPatInExports = booleanPreference("include_github_pat_in_exports", false)
 
     val autoUpdates = enumPreference("auto_updates", AutoUpdates.DOWNLOAD)
@@ -205,7 +208,6 @@ class PreferencesManager(
     val firstLaunch = booleanPreference("first_launch", true)
 
     val installationTime = longPreference("manager_installation_time", 0L)
-    val disablePatchVersionCompatCheck = booleanPreference("disable_patch_version_compatibility_check", false)
 
     val useCustomFilePicker = booleanPreference("use_custom_file_picker", false)
 
@@ -220,6 +222,9 @@ class PreferencesManager(
 
     /** Whether a batch queue asks the trusted helper for APKs that are missing or behind on its own. */
     val autoDownloadApkHelpersInBatch = booleanPreference("auto_download_apk_helpers_in_batch", false)
+
+    /** Whether that queue also asks for APKs whose signature cannot be checked, with no warning shown for each. */
+    val autoDownloadUnverifiableApkHelpers = booleanPreference("auto_download_unverifiable_apk_helpers", false)
 
     val lastFilePickerPath = stringPreference("last_file_picker_path", "")
     val filePickerSortMode = stringPreference("file_picker_sort_mode", "DATE_DESC")
@@ -368,6 +373,7 @@ class PreferencesManager(
         val uiScale: Float? = null,
         val appLanguage: String? = null,
         val gitHubPat: String? = null,
+        val gitLabPat: String? = null,
         val includeGitHubPatInExports: Boolean? = null,
         val useJvmRuntime: Boolean? = null,
         val autoUpdates: AutoUpdates? = null,
@@ -388,7 +394,6 @@ class PreferencesManager(
         val officialBundleExperimentalVersions: Boolean? = null,
         val bundlePrereleasesEnabled: Set<String>? = null,
         val bundleExperimentalVersionsEnabled: Set<String>? = null,
-        val disablePatchVersionCompatCheck: Boolean? = null,
         val showGreetingPhrases: Boolean? = null,
         val showRepatchNotice: Boolean? = null,
         val showGamesButton: Boolean? = null,
@@ -410,6 +415,7 @@ class PreferencesManager(
         val trustedApkDownloadHelpers: Set<String>? = null,
         val openApkDownloadHelperDirectly: Boolean? = null,
         val autoDownloadApkHelpersInBatch: Boolean? = null,
+        val autoDownloadUnverifiableApkHelpers: Boolean? = null,
         val sourceBundleSortMode: String? = null,
         val saveOriginalApks: Boolean? = null,
         val savePatchedApks: Boolean? = null,
@@ -445,6 +451,7 @@ class PreferencesManager(
                 uiScale = uiScale.takeIf { appearance },
                 appLanguage = appLanguage.takeIf { appearance },
                 gitHubPat = gitHubPat.takeIf { sources },
+                gitLabPat = gitLabPat.takeIf { sources },
                 includeGitHubPatInExports = includeGitHubPatInExports.takeIf { sources },
                 useJvmRuntime = useJvmRuntime.takeIf { patching },
                 autoUpdates = autoUpdates.takeIf { updates },
@@ -463,7 +470,6 @@ class PreferencesManager(
                 officialBundleExperimentalVersions = officialBundleExperimentalVersions.takeIf { sources },
                 bundlePrereleasesEnabled = bundlePrereleasesEnabled.takeIf { sources },
                 bundleExperimentalVersionsEnabled = bundleExperimentalVersionsEnabled.takeIf { sources },
-                disablePatchVersionCompatCheck = disablePatchVersionCompatCheck.takeIf { patching },
                 showGreetingPhrases = showGreetingPhrases.takeIf { home },
                 showRepatchNotice = showRepatchNotice.takeIf { home },
                 showGamesButton = showGamesButton.takeIf { appearance },
@@ -484,6 +490,7 @@ class PreferencesManager(
                 trustedApkDownloadHelpers = trustedApkDownloadHelpers.takeIf { patching },
                 openApkDownloadHelperDirectly = openApkDownloadHelperDirectly.takeIf { patching },
                 autoDownloadApkHelpersInBatch = autoDownloadApkHelpersInBatch.takeIf { patching },
+                autoDownloadUnverifiableApkHelpers = autoDownloadUnverifiableApkHelpers.takeIf { patching },
                 sourceBundleSortMode = sourceBundleSortMode.takeIf { sources },
                 saveOriginalApks = saveOriginalApks.takeIf { patching },
                 savePatchedApks = savePatchedApks.takeIf { patching },
@@ -510,6 +517,7 @@ class PreferencesManager(
         themeStyle = themeStyle.get(),
         uiScale = uiScale.get(),
         gitHubPat = gitHubPat.get().takeIf { includeGitHubPatInExports.get() },
+        gitLabPat = gitLabPat.get().takeIf { includeGitHubPatInExports.get() },
         includeGitHubPatInExports = includeGitHubPatInExports.get(),
         useJvmRuntime = useJvmRuntime.get(),
         autoUpdates = autoUpdates.get(),
@@ -526,7 +534,6 @@ class PreferencesManager(
         officialBundlePrerelease = bundlePrereleasesEnabled.get().contains(DEFAULT_SOURCE_UID.toString()),
         officialBundleExperimentalVersions =
             bundleExperimentalVersionsEnabled.get().contains(DEFAULT_SOURCE_UID.toString()),
-        disablePatchVersionCompatCheck = disablePatchVersionCompatCheck.get(),
         showGreetingPhrases = showGreetingPhrases.get(),
         showRepatchNotice = showRepatchNotice.get(),
         showGamesButton = showGamesButton.get(),
@@ -545,6 +552,7 @@ class PreferencesManager(
         trustedApkDownloadHelpers = trustedApkDownloadHelpers.get(),
         openApkDownloadHelperDirectly = openApkDownloadHelperDirectly.get(),
         autoDownloadApkHelpersInBatch = autoDownloadApkHelpersInBatch.get(),
+        autoDownloadUnverifiableApkHelpers = autoDownloadUnverifiableApkHelpers.get(),
         sourceBundleSortMode = sourceBundleSortMode.get(),
         saveOriginalApks = saveOriginalApks.get(),
         savePatchedApks = savePatchedApks.get(),
@@ -572,6 +580,7 @@ class PreferencesManager(
         // Snapped rather than taken as-is, so a scale from a build with a different range still fits
         snapshot.uiScale?.let { uiScale.value = it.coerceToUiScale() }
         snapshot.gitHubPat?.let { gitHubPat.value = it }
+        snapshot.gitLabPat?.let { gitLabPat.value = it }
         snapshot.includeGitHubPatInExports?.let { includeGitHubPatInExports.value = it }
         snapshot.useJvmRuntime?.let { useJvmRuntime.value = it }
         (snapshot.autoUpdates ?: snapshot.allowMeteredUpdates?.let(::autoUpdatesFromMeteredSwitch))
@@ -608,7 +617,6 @@ class PreferencesManager(
             if (enabled) current.add(officialUid) else current.remove(officialUid)
             bundleExperimentalVersionsEnabled.value = current
         }
-        snapshot.disablePatchVersionCompatCheck?.let { disablePatchVersionCompatCheck.value = it }
         snapshot.showGreetingPhrases?.let { showGreetingPhrases.value = it }
         snapshot.showRepatchNotice?.let { showRepatchNotice.value = it }
         snapshot.showGamesButton?.let { showGamesButton.value = it }
@@ -632,6 +640,7 @@ class PreferencesManager(
             }
         snapshot.openApkDownloadHelperDirectly?.let { openApkDownloadHelperDirectly.value = it }
         snapshot.autoDownloadApkHelpersInBatch?.let { autoDownloadApkHelpersInBatch.value = it }
+        snapshot.autoDownloadUnverifiableApkHelpers?.let { autoDownloadUnverifiableApkHelpers.value = it }
         snapshot.sourceBundleSortMode?.let { sourceBundleSortMode.value = it }
         snapshot.saveOriginalApks?.let { saveOriginalApks.value = it }
         snapshot.savePatchedApks?.let { savePatchedApks.value = it }

@@ -149,7 +149,7 @@ class PatchFlow(
     private val downloadUrlResolver: DownloadUrlResolver,
     private val localApkSources: LocalApkSources,
     private val apks: PatchFlowApks,
-    private val compatibleVersions: StateFlow<Map<String, List<BundledAppTarget>>>,
+    private val compatibleVersions: StateFlow<Map<String, List<BundledAppTarget>>?>,
     expertModePanel: SelectionPanelController,
     private val patcherProcesses: PatcherProcesses,
     private val runPlanner: RunPlanner,
@@ -241,9 +241,15 @@ class PatchFlow(
      *
      * @param repatchedPackageName The tracked install to rebuild. Null starts an install of its
      *   own, which is how an app that is already patched gets a second, cloned copy.
+     * @param patchedFrom The sources the rebuilt install was patched from, which settle the
+     *   version suggested for it, see [targetsFor].
      */
-    fun showPatchDialog(packageName: String, repatchedPackageName: String? = null) {
-        session = sessionFor(packageName, repatchedPackageName)
+    fun showPatchDialog(
+        packageName: String,
+        repatchedPackageName: String? = null,
+        patchedFrom: Set<Int> = emptySet()
+    ) {
+        session = sessionFor(packageName, repatchedPackageName, patchedFrom)
         // Started while the user picks the APK and patches, so patching does not wait for it
         patcherProcesses.startAhead()
 
@@ -253,7 +259,8 @@ class PatchFlow(
     }
 
     /** Rebuilds [app] from the app it was patched from, over the install it is tracked as. */
-    fun repatch(app: InstalledApp) = showPatchDialog(app.originalPackageName, app.trackingKey)
+    fun repatch(app: InstalledApp) =
+        showPatchDialog(app.originalPackageName, app.trackingKey, app.appliedPatches.keys)
 
     /**
      * What the run calls [packageName]: the name the sources give it, see
@@ -269,17 +276,26 @@ class PatchFlow(
         ?: pickedApk?.takeIf { it.app.packageName == packageName }?.label
         ?: KnownApps.getAppName(packageName)
 
+    /** Every version the sources cover for [packageName], none while they are being read. */
+    private fun versionsOf(packageName: String) = compatibleVersions.value?.get(packageName).orEmpty()
+
     /** A fresh run for [packageName], seeded from the current bundle data. */
-    private fun sessionFor(packageName: String, repatchedPackageName: String? = null): PatchFlowSession {
-        val versions = compatibleVersions.value[packageName].orEmpty()
+    private fun sessionFor(
+        packageName: String,
+        repatchedPackageName: String? = null,
+        patchedFrom: Set<Int> = emptySet()
+    ): PatchFlowSession {
+        val versions = versionsOf(packageName)
+        // A rebuild is suggested the version its home card names, out of every one shown
+        val recommended = versions.targetsFor(build = null, patchedFrom).recommendedEntry()
         return PatchFlowSession(
             packageName = packageName,
             appName = appNameFor(packageName),
             repatchPackageName = repatchedPackageName,
-            recommendedVersion = versions.recommended(),
+            recommendedVersion = recommended?.target,
             compatibleVersions = versions,
             // The dialog shows it picked, so it answers for the APK as a pick by hand would
-            selectedVersion = versions.recommendedEntry()
+            selectedVersion = recommended
         )
     }
 
@@ -303,7 +319,7 @@ class PatchFlow(
         session = session?.copy(savedApk = savedInfo)
 
         // Check if every declared version is incompatible with the current device SDK
-        val versions = compatibleVersions.value[packageName].orEmpty().offered()
+        val versions = versionsOf(packageName).offered()
         val allIncompatible = versions.isNotEmpty() && versions.none { it.installableOnDevice() }
         if (allIncompatible) {
             dialogs.advanceTo(HomeDialog.NoCompatibleVersions(packageName))
@@ -351,8 +367,7 @@ class PatchFlow(
         }
 
         // Update recommended version to the one the chosen bundle will be used at
-        val bundleRecommended = compatibleVersions.value[packageName]
-            .orEmpty()
+        val bundleRecommended = versionsOf(packageName)
             .filter { it.bundleUid == bundleUid }
             .recommendedEntry()
         session = session?.let { current ->
@@ -514,7 +529,7 @@ class PatchFlow(
             // bundle data. Unknown packages are refused because without their compatible versions
             // there is nothing left to check the installed build against
             if (pending == null) {
-                if (packageName !in compatibleVersions.value) {
+                if (compatibleVersions.value?.containsKey(packageName) != true) {
                     messages.show(R.string.home_apk_helper_installed_unavailable)
                     endRun()
                     return@launch
@@ -602,9 +617,9 @@ class PatchFlow(
             logMessage = "Failed to prepare APK from picker",
             failureMessage = R.string.home_invalid_apk_io_error,
             prepare = { apks.copyInstalled(item.packageName, item.info) },
-            // The picker only offers unpatched installs - skip split and signature checks.
+            // The picker only offers unpatched installs - skip the file checks.
             // Version/versionCode check still runs via processSelectedApp.
-            proceed = { processSelectedApp(it, skipSplitCheck = true) }
+            proceed = { processSelectedApp(it, skipFileChecks = true) }
         )
     }
 
@@ -675,7 +690,7 @@ class PatchFlow(
             },
             // Saved file may be signed with our keystore - skip signature check.
             // Version/versionCode check still runs via processSelectedApp.
-            proceed = { processSelectedApp(it, skipSplitCheck = true) }
+            proceed = { processSelectedApp(it, skipFileChecks = true) }
         )
     }
 
@@ -685,12 +700,16 @@ class PatchFlow(
      * This function only answers: "do any patches EXIST for this APK?"
      * The include/selection logic is handled in [startPatchingWithApp].
      *
+     * @param skipFileChecks Skips the checks of the picked file itself: its ABIs, split format and
+     *   signature.
+     * @param abiAccepted The user chose to patch the file although the device runs none of its ABIs.
      * @param apkCertificates Certificate fingerprints of the file, when the pass that loaded it
      *   already read them, see [ApkLoadResult.Success.certificates].
      */
     private suspend fun processSelectedApp(
         selectedApp: SelectedApp,
-        skipSplitCheck: Boolean = false,
+        skipFileChecks: Boolean = false,
+        abiAccepted: Boolean = false,
         apkCertificates: Set<String>? = null
     ) {
         // Validate package name if expected (known-app flow sets the session's package)
@@ -709,11 +728,29 @@ class PatchFlow(
             return
         }
 
+        // Native code the device cannot run fails the install only after the whole run, so it is
+        // asked about before anything else of the file. Still allowed, as the app may be meant
+        // for another device
+        if (selectedApp is SelectedApp.Local && !skipFileChecks && !abiAccepted) {
+            val foreignAbis = ApkArchitectureResolver.abisForeignToDevice(selectedApp.file)
+            if (foreignAbis.isNotEmpty()) {
+                holdFor(
+                    HomeDialog.ForeignAbiWarning(
+                        packageName = selectedApp.packageName,
+                        apkAbis = foreignAbis,
+                        deviceAbis = Build.SUPPORTED_ABIS.toList()
+                    ),
+                    selectedApp
+                )
+                return
+            }
+        }
+
         // Warn when the selected file is a split APK while the bundle requires a full APK.
         // This must happen BEFORE signature verification - split archives (.apkm/.apks/.xapk)
         // are not valid APKs so PackageManager cannot read their signature, which would cause
         // a false "invalid signature" dialog instead of the correct "split APK" warning.
-        if (selectedApp is SelectedApp.Local && !skipSplitCheck) {
+        if (selectedApp is SelectedApp.Local && !skipFileChecks) {
             val requiredApkFileType = appMetadata[selectedApp.packageName]?.apkFileType
 
             val isSplitFile = SplitArchive.isSplitArchive(selectedApp.file)
@@ -748,8 +785,6 @@ class PatchFlow(
             }
         }
 
-        val allowIncompatible = prefs.disablePatchVersionCompatCheck.getBlocking()
-
         // Get scoped bundles for this APK (package + version).
         // Scoped.patches contains every patch that is compatible with this packageName
         // (including universal patches, see PatchInfo.isUniversal).
@@ -783,12 +818,11 @@ class PatchFlow(
         // Show the unsupported-version warning when:
         //   - version-specific patches exist for this package (incompatible list is non-empty)
         //   - BUT none of them match this APK version (compatible list is empty)
-        //   - AND the user has NOT disabled the version compat check
         // Universal patches do not suppress this warning - the user should still be informed
         // that the APK version is not officially supported.
         // Note: experimental versions are compatible (they pass the version check) but show an
         // additional "Experimental" badge in the warning dialog.
-        if (support.isMismatch && !allowIncompatible) {
+        if (support.isMismatch) {
             holdFor(HomeDialog.UnsupportedVersion(unsupportedVersionState(selectedApp, support.isExperimental)), selectedApp)
             return
         }
@@ -798,7 +832,7 @@ class PatchFlow(
         // - Experimental mode ON → ExperimentalVersionWarningDialog, once per app, since the
         //   patches warn inside the app about every new experimental version from then on
         // - Experimental mode OFF → UnsupportedVersionWarningDialog
-        if (support.isExperimental && !allowIncompatible) {
+        if (support.isExperimental) {
             val experimentalEnabledUids = prefs.bundleExperimentalVersionsEnabled.getBlocking()
             val isExperimentalModeEnabled = support.experimentalUids.any { uid ->
                 uid.toString() in experimentalEnabledUids
@@ -837,7 +871,7 @@ class PatchFlow(
     ): UnsupportedVersionDialogState {
         // A chosen source answers for the APK alone
         val chosenBundleUid = chosenBundleUidFor(selectedApp)
-        val offered = compatibleVersions.value[selectedApp.packageName].orEmpty().offered()
+        val offered = versionsOf(selectedApp.packageName).offered()
             .let { all -> all.filter { it.bundleUid == chosenBundleUid }.ifEmpty { all } }
 
         return UnsupportedVersionDialogState(
@@ -878,7 +912,12 @@ class PatchFlow(
 
     /** User chose to proceed with patching despite the split APK warning. */
     fun proceedWithSplitApk() = resumeHeld { app, _ ->
-        processSelectedApp(app, skipSplitCheck = true)
+        processSelectedApp(app, skipFileChecks = true)
+    }
+
+    /** User chose to patch an APK whose native code the device cannot run. */
+    fun proceedWithForeignAbi() = resumeHeld { app, _ ->
+        processSelectedApp(app, abiAccepted = true)
     }
 
     /**
@@ -912,6 +951,9 @@ class PatchFlow(
      * dialog of the flow that is turned down ends the run this way.
      */
     fun dismiss() {
+        // The step that answers this dialog may still be suspended (planning, checking for bundle
+        // updates); turning the dialog down must stop it from handing the run to the patcher
+        stepJob?.cancel()
         pendingPatchAction = null
         endRun()
     }
@@ -922,8 +964,7 @@ class PatchFlow(
      * from the installed app where checks are not applicable.
      */
     private suspend fun processSelectedAppIgnoringSignature(selectedApp: SelectedApp) {
-        val allowIncompatible = prefs.disablePatchVersionCompatCheck.getBlocking()
-        startPatchingInPatchMode(selectedApp, allowIncompatible)
+        startPatchingInPatchMode(selectedApp, allowIncompatible = false)
     }
 
     /**
@@ -969,13 +1010,6 @@ class PatchFlow(
             }
 
             is RunPlan.Expert -> {
-                if (plan.removedCount > 0) {
-                    messages.show(app.resources.getQuantityString(
-                        R.plurals.home_app_info_repatch_cleaned_invalid_data,
-                        plan.removedCount,
-                        plan.removedCount.toString()
-                    ))
-                }
                 expertMode.open(
                     app = selectedApp,
                     allBundles = plan.allBundles,
@@ -983,7 +1017,7 @@ class PatchFlow(
                     leadingBundleUid = plan.leadingBundleUid,
                     patches = plan.patches,
                     options = plan.options,
-                    newPatches = plan.newPatches,
+                    changes = plan.changes,
                     allowIncompatible = allowIncompatible,
                     target = plan.target
                 )
